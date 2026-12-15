@@ -135,6 +135,13 @@
     border: 1px solid rgba(107,69,80,.25); background: rgba(255,255,255,.6); color: var(--ink);
   }
   #musicBtn[hidden] { display: none; }
+  #musicNote {
+    position: fixed; left: 3.8rem; bottom: 1.1rem; z-index: 5; max-width: calc(100vw - 5rem);
+    font-size: .8rem; line-height: 1.5; color: var(--ink);
+    background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 12px; padding: .3rem .7rem;
+    opacity: 0; pointer-events: none; transition: opacity .4s;
+  }
+  #musicNote.show { opacity: 1; }
   #musicBtn .slash { display: none; }
   #musicBtn.off .slash { display: block; }
   /* ตัวเล่น YouTube ซ่อนไว้ ไม่ให้เห็นภาพ */
@@ -307,6 +314,7 @@
     <line class="slash" x1="3" y1="3" x2="21" y2="21"/>
   </svg>
 </button>
+<div id="musicNote"></div>
 <div id="ytbox"><div id="ytplayer"></div></div>
  
 <!-- หน้า 1 -->
@@ -518,16 +526,17 @@
 
   // โหมดดูข้างใน: true = มีปุ่ม "ไปต่อ" ให้กดได้ทันที ไม่ต้องรอนับถอยหลัง
   // ก่อนส่งให้แฟน เปลี่ยนเป็น false
-  var SKIP_COUNTDOWN = false;
+  var SKIP_COUNTDOWN = true;
 
   // รหัสผ่าน
   var PIN = "2212";
 
-  // เพลงพื้นหลัง (จาก YouTube) ปล่อย id เป็น "" ถ้าไม่ต้องการเพลง
+  // เพลงพื้นหลัง (ไฟล์ mp3 หรือ YouTube) ปล่อย file กับ id เป็น "" ถ้าไม่ต้องการเพลง
   var MUSIC = {
-    id: "faccKGHl5jM",   // ตัวอักษรหลัง v= ในลิงก์ YouTube
-    start: 0,            // เริ่มเล่นที่วินาทีที่ (เช่น 75 = นาทีที่ 1:15)
-    end: 0,              // หยุด/วนกลับที่วินาทีที่ (0 = เล่นจนจบเพลง)
+    file: "เวลาเธอยิ้ม (You Had Me At Hello) (Extended Version).mp4",            // ใส่ชื่อไฟล์เพลง เช่น "song.mp3" (ไว้ในโฟลเดอร์เดียวกับ index.html) ถ้าใส่จะใช้ไฟล์นี้แทน YouTube
+    id: "faccKGHl5jM",   // ตัวอักษรหลัง v= ในลิงก์ YouTube (ใช้เมื่อ file ว่าง)
+    start: "28",            // เริ่มเล่นที่วินาทีที่ (เช่น 75 = นาทีที่ 1:15)
+    end: "3:14",              // หยุด/วนกลับที่วินาทีที่ (0 = เล่นจนจบเพลง)
     loop: true,          // true = วนซ้ำ   false = เล่นรอบเดียวแล้วหยุด
     volume: 70           // ความดัง 0-100
   };
@@ -855,7 +864,7 @@ buildGrid("grid2", PHOTOS2);
     "I love you", "Seni seviyorum", "Te amo", "Je t’aime", "Ich liebe dich",
     "Ti amo", "Eu te amo", "Я тебя люблю", "사랑해", "愛してる",
     "我爱你", "मैं तुमसे प्यार करता हूँ", "Σ’ αγαπώ", "Ik hou van jou", "Jag älskar dig",
-    "Kocham cię", "เค้ารักอ้วน", "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю"
+    "Kocham cię", "ฉันรักเธอ", "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю"
   ];
   var LOVE_COLORS = ["#d94f70", "#e5698a", "#cf6a88", "#c93d62", "#ec7f9b"];
   var heartTimer;
@@ -993,58 +1002,113 @@ buildGrid("grid2", PHOTOS2);
     heartScreenW = window.innerWidth;
   });
 
-  // ---- เพลงพื้นหลังจาก YouTube ----
-  var ytPlayer, ytReady = false, musicWanted = true, musicAutoStarted = false;
+  // ---- เพลงพื้นหลัง (ไฟล์ mp3 หรือ YouTube) ----
+  var music = null;                        // ตัวเล่นที่พร้อมใช้งาน
+  var musicWanted = true, musicAutoStarted = false, noteTimer;
   var musicBtn = document.getElementById("musicBtn");
 
   function setMusicUI() { musicBtn.classList.toggle("off", !musicWanted); }
 
+  // ข้อความเล็กๆ ข้างปุ่มเพลง บอกว่าทำไมเพลงยังไม่ดัง
+  function musicNote(msg) {
+    var el = document.getElementById("musicNote");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { el.classList.remove("show"); }, 8000);
+    console.warn("[เพลง] " + msg);
+  }
+
   function playMusic() {
-    if (!ytReady) return;
+    if (!music) return;
     musicWanted = true;
     setMusicUI();
-    ytPlayer.setVolume(MUSIC.volume);
-    ytPlayer.playVideo();
+    music.setVolume(MUSIC.volume);
+    music.play();
+    // ถ้าผ่านไป 3 วิแล้วยังไม่ดัง (มือถือบางเครื่องบล็อก) ให้บอกวิธีแก้
+    setTimeout(function () {
+      if (musicWanted && music && !music.playing()) musicNote("เพลงยังไม่เริ่ม ลองแตะปุ่มโน้ตเพลงอีกครั้ง");
+    }, 3000);
   }
 
   function pauseMusic() {
     musicWanted = false;
     setMusicUI();
-    if (ytReady) ytPlayer.pauseVideo();
+    if (music) music.pause();
   }
 
-  function createPlayer() {
-    ytPlayer = new YT.Player("ytplayer", {
-      width: 2, height: 2, videoId: MUSIC.id,
-      playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, start: MUSIC.start },
-      events: {
-        onReady: function () { ytReady = true; },
-        onStateChange: function (e) {
-          if (e.data === 0) {                    // เพลงเล่นจนจบ
-            if (MUSIC.loop) { ytPlayer.seekTo(MUSIC.start, true); ytPlayer.playVideo(); }
-            else { musicWanted = false; setMusicUI(); }
+  function musicEnded() {                  // เพลงเล่นจนจบ
+    if (MUSIC.loop) { music.seek(MUSIC.start); music.play(); }
+    else { musicWanted = false; setMusicUI(); }
+  }
+
+  // แบบที่ 1: ไฟล์เพลงของเราเอง (ชัวร์ที่สุด เล่นได้ทุกเครื่อง)
+  function useAudioFile() {
+    var a = new Audio(MUSIC.file);
+    a.preload = "auto";
+    a.addEventListener("loadedmetadata", function () { if (MUSIC.start > 0) a.currentTime = MUSIC.start; });
+    a.addEventListener("ended", musicEnded);
+    a.addEventListener("error", function () { musicNote("เปิดไฟล์เพลงไม่ได้ ตรวจชื่อไฟล์ให้ตรง และวางไว้ข้าง index.html"); });
+    music = {
+      play: function () {
+        var pr = a.play();
+        if (pr && pr.catch) pr.catch(function () { musicNote("เบราว์เซอร์ยังไม่ให้เล่นเสียง ลองแตะปุ่มโน้ตเพลงอีกครั้ง"); });
+      },
+      pause: function () { a.pause(); },
+      seek: function (t) { a.currentTime = t; },
+      time: function () { return a.currentTime; },
+      playing: function () { return !a.paused; },
+      setVolume: function (v) { a.volume = v / 100; }
+    };
+  }
+
+  // แบบที่ 2: เพลงจาก YouTube
+  function useYouTube() {
+    function create() {
+      var yt = new YT.Player("ytplayer", {
+        width: 2, height: 2, videoId: MUSIC.id,
+        playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, start: MUSIC.start },
+        events: {
+          onReady: function () {
+            music = {
+              play: function () { yt.playVideo(); },
+              pause: function () { yt.pauseVideo(); },
+              seek: function (t) { yt.seekTo(t, true); },
+              time: function () { return yt.getCurrentTime(); },
+              playing: function () { return yt.getPlayerState() === 1; },
+              setVolume: function (v) { yt.setVolume(v); }
+            };
+          },
+          onStateChange: function (e) { if (e.data === 0) musicEnded(); },
+          onError: function (e) {
+            var why = { 2: "id เพลงไม่ถูกต้อง", 100: "ไม่พบวิดีโอนี้", 101: "เจ้าของเพลงไม่อนุญาตให้ฝัง", 150: "เจ้าของเพลงไม่อนุญาตให้ฝัง", 153: "เปิดหน้าเว็บตรงๆ ในเครื่อง (file://) ไม่ได้ ให้เปิดผ่าน Live Server หรือขึ้นเว็บ" };
+            musicNote("เล่นเพลงจาก YouTube ไม่ได้: " + (why[e.data] || "error " + e.data) + " (ลองเปลี่ยนเวอร์ชันเพลง หรือใช้ไฟล์ mp3 แทน)");
           }
-        },
-        onError: function () {                   // เพลงนี้ห้ามฝังเล่นบนเว็บอื่น -> ซ่อนปุ่ม
-          musicBtn.hidden = true;
-          console.warn("เล่นเพลงนี้ไม่ได้ (เจ้าของเพลงปิดการฝัง) ลองเปลี่ยนเป็นเวอร์ชันอื่นของเพลงเดียวกัน");
         }
-      }
-    });
+      });
+    }
+    if (window.YT && YT.Player) create();
+    else {
+      window.onYouTubeIframeAPIReady = create;
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.onerror = function () { musicNote("โหลดตัวเล่น YouTube ไม่ได้ ตรวจอินเทอร์เน็ต"); };
+      document.head.appendChild(tag);
+    }
   }
 
   // ถึงเวลาท่อนจบที่ตั้งไว้ (end) -> วนกลับ start หรือหยุด
   setInterval(function () {
-    if (!ytReady || !(MUSIC.end > 0) || ytPlayer.getPlayerState() !== 1) return;
-    if (ytPlayer.getCurrentTime() >= MUSIC.end) {
-      if (MUSIC.loop) ytPlayer.seekTo(MUSIC.start, true);
+    if (!music || !(MUSIC.end > 0) || !music.playing()) return;
+    if (music.time() >= MUSIC.end) {
+      if (MUSIC.loop) music.seek(MUSIC.start);
       else pauseMusic();
     }
   }, 250);
 
   // เบราว์เซอร์ไม่ให้เล่นเสียงเองก่อนมีการแตะ -> เริ่มเพลงตอนแตะครั้งแรกที่ไหนก็ได้
   document.addEventListener("click", function (e) {
-    if (e.target.closest("#musicBtn") || musicAutoStarted || !ytReady || !musicWanted) return;
+    if (e.target.closest("#musicBtn") || musicAutoStarted || !music || !musicWanted) return;
     musicAutoStarted = true;
     playMusic();
   }, true);
@@ -1052,20 +1116,13 @@ buildGrid("grid2", PHOTOS2);
   // ปุ่มเปิด/ปิดเพลง
   musicBtn.onclick = function () {
     musicAutoStarted = true;
-    if (musicWanted && ytReady && ytPlayer.getPlayerState() === 1) pauseMusic();
+    if (!music) { musicNote("ตัวเล่นเพลงยังไม่พร้อม รอสักครู่แล้วลองอีกครั้ง"); return; }
+    if (musicWanted && music.playing()) pauseMusic();
     else playMusic();
   };
 
-  if (MUSIC.id) {
-    musicBtn.hidden = false;
-    if (window.YT && YT.Player) createPlayer();
-    else {
-      window.onYouTubeIframeAPIReady = createPlayer;
-      var ytTag = document.createElement("script");
-      ytTag.src = "https://www.youtube.com/iframe_api";
-      document.head.appendChild(ytTag);
-    }
-  }
+  if (MUSIC.file) { musicBtn.hidden = false; useAudioFile(); }
+  else if (MUSIC.id) { musicBtn.hidden = false; useYouTube(); }
 
   // ---- หัวใจเล็กๆ ร่วงลงช้าๆ ทุกหน้า ----
   var rain = document.getElementById("rain");
